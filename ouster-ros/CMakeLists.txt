@@ -81,8 +81,23 @@ set(ouster_ros_library_deps
   tf2_eigen
 )
 
-ament_target_dependencies(ouster_ros_library
-  ${ouster_ros_library_deps}
+# Backwards compatibility fix for ROS2 Jazzy
+if(NOT TARGET pcl_conversions::pcl_conversions AND pcl_conversions_FOUND)
+  add_library(pcl_conversions::pcl_conversions INTERFACE IMPORTED)
+  set_target_properties(pcl_conversions::pcl_conversions PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${pcl_conversions_INCLUDE_DIRS}"
+    INTERFACE_LINK_LIBRARIES "${pcl_conversions_LIBRARIES}"
+  )
+endif()
+
+target_link_libraries(ouster_ros_library
+  rclcpp::rclcpp
+  ${sensor_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${ouster_sensor_msgs_TARGETS}
+  pcl_conversions::pcl_conversions
+  tf2::tf2
+  tf2_eigen::tf2_eigen
 )
 
 target_link_libraries(ouster_ros_library
@@ -108,14 +123,14 @@ function(create_ros2_component
       "OUSTER_ROS_BUILDING_DLL"
   )
 
-  ament_target_dependencies(${component_lib_name}
-    rclcpp
-    class_loader
-    rclcpp_components
-    rclcpp_lifecycle
-    std_msgs
-    sensor_msgs
-    geometry_msgs
+  target_link_libraries(${component_lib_name}
+    rclcpp::rclcpp
+    class_loader::class_loader
+    rclcpp_components::component
+    rclcpp_lifecycle::rclcpp_lifecycle
+    ${std_msgs_TARGETS}
+    ${sensor_msgs_TARGETS}
+    ${geometry_msgs_TARGETS}
     ${additonal_dependencies}
   )
 
@@ -130,7 +145,7 @@ endfunction()
 # ==== os_sensor_component ====
 create_ros2_component(os_sensor_component
   "src/os_sensor_node_base.cpp;src/os_sensor_node.cpp"
-  "std_srvs"
+  "${std_srvs_TARGETS}"
 )
 rclcpp_components_register_node(os_sensor_component
   PLUGIN "ouster_ros::OusterSensor"
@@ -150,7 +165,7 @@ rclcpp_components_register_node(os_replay_component
 # ==== os_cloud_component ====
 create_ros2_component(os_cloud_component
   "src/os_processing_node_base.cpp;src/os_cloud_node.cpp"
-  "tf2_ros"
+  "tf2_ros::tf2_ros"
 )
 rclcpp_components_register_node(os_cloud_component
   PLUGIN "ouster_ros::OusterCloud"
@@ -170,7 +185,7 @@ rclcpp_components_register_node(os_image_component
 # ==== os_driver_component ====
 create_ros2_component(os_driver_component
   "src/os_sensor_node_base.cpp;src/os_sensor_node.cpp;src/os_driver_node.cpp"
-  "std_srvs"
+  "${std_srvs_TARGETS}"
 )
 rclcpp_components_register_node(os_driver_component
   PLUGIN "ouster_ros::OusterDriver"
@@ -193,11 +208,11 @@ endif()
 # ==== transform_fixer executable ====
 add_executable(transform_fixer src/transform_fixer.cpp)
 
-ament_target_dependencies(transform_fixer
-  rclcpp
-  tf2_ros
-  geometry_msgs
-  tf2
+target_link_libraries(transform_fixer
+  rclcpp::rclcpp
+  tf2_ros::tf2_ros
+  ${geometry_msgs_TARGETS}
+  tf2::tf2
 )
 
 # ==== Test ====
@@ -211,9 +226,9 @@ if(BUILD_TESTING)
     test/point_transform_test.cpp
     test/point_cloud_compose_test.cpp
   )
-  ament_target_dependencies(${PROJECT_NAME}_test
-    rclcpp
-    ouster_sensor_msgs
+  target_link_libraries(${PROJECT_NAME}_test
+    rclcpp::rclcpp
+    ${ouster_sensor_msgs_TARGETS}
   )
   target_include_directories(${PROJECT_NAME}_test PUBLIC
     ${_ouster_ros_INCLUDE_DIRS}
