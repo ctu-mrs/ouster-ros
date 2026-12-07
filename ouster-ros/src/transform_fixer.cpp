@@ -3,7 +3,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_broadcaster.h>
 #include <geometry_msgs/msg/transform_stamped.hpp>
-#include <tf2/exceptions.h>
+#include <tf2/exceptions.hpp>
 
 class TransformRepublisher : public rclcpp::Node
 {

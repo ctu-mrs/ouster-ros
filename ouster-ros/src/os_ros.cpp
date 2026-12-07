@@ -12,7 +12,7 @@
 #include "ouster_ros/os_ros.h"
 // clang-format on
 
-#include <tf2/LinearMath/Transform.h>
+#include <tf2/LinearMath/Transform.hpp>
 
 #include <tf2_eigen/tf2_eigen.hpp>
 
