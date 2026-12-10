@@ -82,7 +82,7 @@ set(ouster_ros_library_deps
 )
 
 # Backwards compatibility fix for ROS2 Jazzy
-if(NOT TARGET pcl_conversions::pcl_conversions AND pcl_conversions_FOUND)
+if(NOT TARGET pcl_conversions::pcl_conversions)
   add_library(pcl_conversions::pcl_conversions INTERFACE IMPORTED)
   set_target_properties(pcl_conversions::pcl_conversions PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${pcl_conversions_INCLUDE_DIRS}"
@@ -231,10 +231,6 @@ if(BUILD_TESTING)
     test/point_accessor_test.cpp
     test/point_transform_test.cpp
     test/point_cloud_compose_test.cpp
-  )
-  target_link_libraries(${PROJECT_NAME}_test
-    rclcpp::rclcpp
-    ${ouster_sensor_msgs_TARGETS}
   )
   target_include_directories(${PROJECT_NAME}_test PUBLIC
     ${_ouster_ros_INCLUDE_DIRS}
