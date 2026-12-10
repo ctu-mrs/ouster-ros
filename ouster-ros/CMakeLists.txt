@@ -90,7 +90,7 @@ if(NOT TARGET pcl_conversions::pcl_conversions AND pcl_conversions_FOUND)
   )
 endif()
 
-target_link_libraries(ouster_ros_library
+target_link_libraries(ouster_ros_library PUBLIC
   rclcpp::rclcpp
   ${sensor_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
@@ -100,13 +100,17 @@ target_link_libraries(ouster_ros_library
   tf2_eigen::tf2_eigen
 )
 
+# The static ouster-sdk libraries are linked privately (consumers get only their headers), so they end up in
+# ouster_ros_library only. Linked into the components and the test as well, their globals would exist twice and be
+# destroyed twice on exit
 target_link_libraries(ouster_ros_library
-  # PUBLIC (unsupported)
+  PUBLIC
     ouster_build
     pcl_common
-  # PRIVATE (unsupported)
-  -Wl,--whole-archive ${OUSTER_TARGET_LINKS} -Wl,--no-whole-archive
-  ${OpenCV_LIBRARIES}
+    "$<COMPILE_ONLY:${OUSTER_TARGET_LINKS}>"
+  PRIVATE
+    -Wl,--whole-archive ${OUSTER_TARGET_LINKS} -Wl,--no-whole-archive
+    ${OpenCV_LIBRARIES}
 )
 
 # helper method to construct ouster-ros components
@@ -217,9 +221,11 @@ target_link_libraries(transform_fixer
 
 # ==== Test ====
 if(BUILD_TESTING)
+  # ouster-sdk's FindGTest.cmake runs inside a function, so GTEST_FOUND never reaches ament_add_gtest, which then
+  # silently skips the test target. Let ament use CMake's own FindGTest instead
+  list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/ouster-sdk/cmake)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(${PROJECT_NAME}_test
-    src/os_ros.cpp
     test/test_main.cpp
     test/lock_free_ring_buffer_test.cpp
     test/point_accessor_test.cpp
