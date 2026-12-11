@@ -57,7 +57,8 @@ set(BUILD_SHARED_LIBS ${_SAVE_BUILD_SHARED_LIBS})
 # catkin adds all include dirs to a single variable, don't try to use targets
 include_directories(
   ${_ouster_ros_INCLUDE_DIRS}
-  ${OpenCV_INCLUDE_DIRS})
+  ${OpenCV_INCLUDE_DIRS}
+  ${pcl_conversions_INCLUDE_DIRS})
 
 # use only MPL-licensed parts of eigen
 add_definitions(-DEIGEN_MPL2_ONLY)
@@ -81,21 +82,13 @@ set(ouster_ros_library_deps
   tf2_eigen
 )
 
-# Backwards compatibility fix for ROS2 Jazzy
-if(NOT TARGET pcl_conversions::pcl_conversions)
-  add_library(pcl_conversions::pcl_conversions INTERFACE IMPORTED)
-  set_target_properties(pcl_conversions::pcl_conversions PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${pcl_conversions_INCLUDE_DIRS}"
-    INTERFACE_LINK_LIBRARIES "${pcl_conversions_LIBRARIES}"
-  )
-endif()
-
 target_link_libraries(ouster_ros_library PUBLIC
   rclcpp::rclcpp
   ${sensor_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${ouster_sensor_msgs_TARGETS}
-  pcl_conversions::pcl_conversions
+  ${pcl_conversions_TARGETS}
+  ${pcl_conversions_LIBRARIES}
   tf2::tf2
   tf2_eigen::tf2_eigen
 )
