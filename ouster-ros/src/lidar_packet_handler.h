@@ -79,6 +79,7 @@ class LidarPacketHandler {
         scan_batcher = std::make_unique<ouster::ScanBatcher>(info);
 
         lidar_scans.resize(LIDAR_SCAN_COUNT);
+        lidar_scans_stamps.resize(LIDAR_SCAN_COUNT);
         mutexes.resize(LIDAR_SCAN_COUNT);
 
         for (size_t i = 0; i < lidar_scans.size(); ++i) {
@@ -145,6 +146,13 @@ class LidarPacketHandler {
                             result = false;
                         }
                     }
+                    if (result) {
+                        // the scan may be processed after the next scan is
+                        // batched, keep its timestamps along with it
+                        lidar_scans_stamps[ring_buffer.write_head()] = {
+                            lidar_scan_estimated_ts,
+                            lidar_scan_estimated_msg_ts};
+                    }
                 }
                 if (result) {
                     ring_buffer.write();
@@ -200,9 +208,9 @@ class LidarPacketHandler {
 
         std::unique_lock<std::mutex> lock(*mutexes[ring_buffer.read_head()]);
 
+        const auto& stamps = lidar_scans_stamps[ring_buffer.read_head()];
         for (auto h : lidar_scan_handlers) {
-            h(*lidar_scans[ring_buffer.read_head()], lidar_scan_estimated_ts,
-              lidar_scan_estimated_msg_ts);
+            h(*lidar_scans[ring_buffer.read_head()], stamps.ts, stamps.msg_ts);
         }
 
         // when we hit percent amount of the ring_buffer capacity throttle
@@ -360,6 +368,11 @@ class LidarPacketHandler {
     LockFreeRingBuffer ring_buffer;
     std::mutex ring_buffer_mutex;
     std::vector<std::unique_ptr<ouster::LidarScan>> lidar_scans;
+    struct ScanStamps {
+        uint64_t ts;
+        rclcpp::Time msg_ts;
+    };
+    std::vector<ScanStamps> lidar_scans_stamps;
     std::vector<std::unique_ptr<std::mutex>> mutexes;
 
     uint64_t lidar_scan_estimated_ts;

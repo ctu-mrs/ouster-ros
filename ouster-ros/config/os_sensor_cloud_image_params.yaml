@@ -44,6 +44,11 @@
     scan_ring: 0  # Use this parameter in conjunction with the SCAN flag and choose a
                   # value the range [0, sensor_beams_count)
     point_type: original # choose from: {original, native, xyz, xyzi, o_xyzi, xyzir}
+    deskew:
+      # fixed_frame and publish_raw_fallback are set by the deskew_fixed_frame and
+      # deskew_publish_raw_fallback arguments of sensor.composite.launch.py
+      # deskewing requires timestamp_mode TIME_FROM_PTP_1588
+      lookup_timeout_s: 0.045 # how long to wait for the TF to the end of the scan [s]
     #remappings:
     #  '/uav1/ouster/points': /body
 /uav1/ouster/os_image:

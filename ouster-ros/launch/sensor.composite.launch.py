@@ -48,6 +48,13 @@ def execute_script_and_launch(context):
                         new_name = remappings_subyaml[orig_name]
                         remappings.append((orig_name, new_name))
 
+    # deskewing (motion compensation) of the point clouds, enabled by setting a world-fixed frame
+    deskew_fixed_frame = LaunchConfiguration('deskew_fixed_frame').perform(context)
+    deskew_publish_raw_fallback = LaunchConfiguration('deskew_publish_raw_fallback').perform(context).lower() in ['true', '1']
+    cloud_remappings = list(remappings)
+    if deskew_fixed_frame != '':
+        cloud_remappings += [('points', 'points_deskewed'), ('points2', 'points2_deskewed')]
+
     logs.append(LogInfo(msg=f"custom config file: {_custom_config_file}"))
     logs.append(LogInfo(msg=f"remappings:"))
     for remapping in remappings:
@@ -79,8 +86,16 @@ def execute_script_and_launch(context):
         plugin='ouster_ros::OusterCloud',
         name='os_cloud',
         namespace=combined_ns,
-        parameters=[default_config, _custom_config_file, {'frame_id_prefix': EnvironmentVariable('UAV_NAME')}],
-        remappings=remappings
+        parameters=[
+            default_config,
+            _custom_config_file,
+            {
+             'frame_id_prefix': EnvironmentVariable('UAV_NAME'),
+             'deskew.fixed_frame': deskew_fixed_frame,
+             'deskew.publish_raw_fallback': deskew_publish_raw_fallback,
+            }
+        ],
+        remappings=cloud_remappings
     )
 
     enable_image = LaunchConfiguration('enable_image')
@@ -137,5 +152,7 @@ def generate_launch_description():
         DeclareLaunchArgument('custom_config', default_value=str(Path(get_package_share_directory('ouster_ros')) / 'config' / 'os_sensor_cloud_image_params.yaml'), description='Camera namespace (used for node name and topic namespace)'),
         DeclareLaunchArgument('sensor_hostname', default_value='', description="IP address of the Ouster lidar"),
         DeclareLaunchArgument('udp_dest', default_value='', description='IP address of the machine, to which the data should be sent.'),
+        DeclareLaunchArgument('deskew_fixed_frame', default_value='', description='world-fixed frame used for deskewing the point clouds, deskewing is disabled when empty (requires timestamp_mode TIME_FROM_PTP_1588)'),
+        DeclareLaunchArgument('deskew_publish_raw_fallback', default_value='true', description='publish the raw (not deskewed) cloud when deskewing fails'),
         OpaqueFunction(function=execute_script_and_launch)
     ])

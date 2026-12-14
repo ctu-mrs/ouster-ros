@@ -20,4 +20,25 @@ void OusterProcessingNodeBase::create_metadata_subscriber(
         "metadata", latching_qos, on_sensor_metadata);
 }
 
+std::string OusterProcessingNodeBase::get_timestamp_mode() const {
+    auto timestamp_mode = get_parameter("timestamp_mode").as_string();
+    // fall back to ROS timestamping of messages if PTP time sync is not available
+    if (timestamp_mode != "TIME_FROM_PTP_1588" &&
+        timestamp_mode != "TIME_FROM_ROS_TIME") {
+        RCLCPP_WARN_STREAM(get_logger(),
+                           "timestamp_mode '" << timestamp_mode
+                           << "' is not TIME_FROM_PTP_1588, using "
+                              "TIME_FROM_ROS_TIME");
+        timestamp_mode = "TIME_FROM_ROS_TIME";
+    }
+    return timestamp_mode;
+}
+
+uint64_t OusterProcessingNodeBase::packet_receive_time(
+    const ouster_sensor_msgs::msg::PacketMsg& packet_msg) const {
+    const auto rcv_stamp = rclcpp::Time(packet_msg.rcv_stamp).nanoseconds();
+    if (rcv_stamp > 0) return static_cast<uint64_t>(rcv_stamp);
+    return static_cast<uint64_t>(now().nanoseconds());
+}
+
 }  // namespace ouster_ros

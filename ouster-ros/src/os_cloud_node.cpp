@@ -14,6 +14,8 @@
 
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
 
 #include "ouster_sensor_msgs/msg/packet_msg.hpp"
 #include "ouster_ros/os_processing_node_base.h"
@@ -25,6 +27,7 @@
 #include "point_cloud_processor.h"
 #include "laser_scan_processor.h"
 #include "point_cloud_processor_factory.h"
+#include "point_cloud_deskewer.h"
 #include "telemetry_handler.h"
 
 namespace ouster_ros {
@@ -48,6 +51,7 @@ class OusterCloud : public OusterProcessingNodeBase {
     void on_init() {
         declare_parameters();
         tf_bcast.parse_parameters();
+        parse_deskew_parameters();
         create_metadata_subscriber(
             [this](const auto& msg) { metadata_handler(msg); });
         RCLCPP_INFO(get_logger(), "OusterCloud: node initialized!");
@@ -68,6 +72,30 @@ class OusterCloud : public OusterProcessingNodeBase {
         declare_parameter("v_reduction", 1);
         declare_parameter("min_scan_valid_columns_ratio", 0.0);
         declare_parameter("mask_path", "");
+        declare_parameter("deskew.fixed_frame", "");
+        declare_parameter("deskew.publish_raw_fallback", false);
+        declare_parameter("deskew.lookup_timeout_s", 0.05);
+    }
+
+    void parse_deskew_parameters() {
+        const auto fixed_frame = get_parameter("deskew.fixed_frame").as_string();
+        if (fixed_frame.empty()) return;
+
+        if (get_timestamp_mode() != "TIME_FROM_PTP_1588") {
+            const auto error_msg =
+                "Cannot enable deskewing without PTP time synchronization! "
+                "Either unset deskew.fixed_frame or set timestamp_mode to "
+                "TIME_FROM_PTP_1588 and configure PTP time sync.";
+            RCLCPP_FATAL(get_logger(), "%s", error_msg);
+            throw std::runtime_error(error_msg);
+        }
+
+        tf_buffer = std::make_shared<tf2_ros::Buffer>(get_clock());
+        tf_listener = std::make_unique<tf2_ros::TransformListener>(*tf_buffer, this, true);
+
+        RCLCPP_INFO_STREAM(get_logger(), "Enabling deskewing using \""
+                                             << fixed_frame
+                                             << "\" as the fixed frame.");
     }
 
     void metadata_handler(
@@ -82,7 +110,7 @@ class OusterCloud : public OusterProcessingNodeBase {
     }
 
     void create_publishers_subscriptions(const sensor::sensor_info& info) {
-        auto timestamp_mode = get_parameter("timestamp_mode").as_string();
+        auto timestamp_mode = get_timestamp_mode();
         auto ptp_utc_tai_offset =
             get_parameter("ptp_utc_tai_offset").as_double();
 
@@ -110,7 +138,7 @@ class OusterCloud : public OusterProcessingNodeBase {
                         // Need to redefine the Packet object and allow use of array_views
                         sensor::ImuPacket imu_packet(msg->buf.size());
                         memcpy(imu_packet.buf.data(), msg->buf.data(), msg->buf.size());
-                        imu_packet.host_timestamp = static_cast<uint64_t>(now().nanoseconds());
+                        imu_packet.host_timestamp = packet_receive_time(*msg);
                         auto imu_msg = imu_packet_handler(imu_packet);
                         imu_pub->publish(imu_msg);
                     }
@@ -161,6 +189,17 @@ class OusterCloud : public OusterProcessingNodeBase {
 
             auto mask_path = get_parameter("mask_path").as_string();
 
+            PointCloudProcessor_DeskewFn deskew_fn;
+            if (tf_buffer) {
+                deskew_fn = PointCloudDeskewer::create(
+                    tf_buffer, get_logger(), get_clock(),
+                    tf_bcast.point_cloud_frame_id(),
+                    get_parameter("deskew.fixed_frame").as_string(),
+                    rclcpp::Duration::from_seconds(
+                        get_parameter("deskew.lookup_timeout_s").as_double()),
+                    get_parameter("deskew.publish_raw_fallback").as_bool());
+            }
+
             processors.push_back(
                 PointCloudProcessorFactory::create_point_cloud_processor(point_type,
                     info, tf_bcast.point_cloud_frame_id(),
@@ -169,7 +208,8 @@ class OusterCloud : public OusterProcessingNodeBase {
                     [this](PointCloudProcessor_OutputType msgs) {
                         for (size_t i = 0; i < msgs.size(); ++i)
                             lidar_pubs[i]->publish(*msgs[i]);
-                    }
+                    },
+                    deskew_fn
                 )
             );
 
@@ -234,7 +274,7 @@ class OusterCloud : public OusterProcessingNodeBase {
                     // Need to redefine the Packet object and allow use of array_views
                     sensor::LidarPacket lidar_packet(msg->buf.size());
                     memcpy(lidar_packet.buf.data(), msg->buf.data(), msg->buf.size());
-                    lidar_packet.host_timestamp = static_cast<uint64_t>(now().nanoseconds());
+                    lidar_packet.host_timestamp = packet_receive_time(*msg);
 
                     if (telemetry_handler) {
                         auto telemetry = telemetry_handler(lidar_packet);
@@ -265,6 +305,10 @@ class OusterCloud : public OusterProcessingNodeBase {
 
     rclcpp::Publisher<ouster_sensor_msgs::msg::Telemetry>::SharedPtr telemetry_pub;
     TelemetryHandler::HandlerType telemetry_handler;
+
+    // set only when deskewing is enabled
+    std::shared_ptr<tf2_ros::Buffer> tf_buffer;
+    std::unique_ptr<tf2_ros::TransformListener> tf_listener;
 };
 
 }  // namespace ouster_ros

@@ -18,12 +18,25 @@
 #include "lidar_packet_handler.h"
 #include "impl/cartesian.h"
 
+#include <Eigen/Geometry>
+#include <optional>
+
 namespace ouster_ros {
 
 // Moved out of PointCloudProcessor to avoid type templatization
 using PointCloudProcessor_OutputType =
     std::vector<std::shared_ptr<sensor_msgs::msg::PointCloud2>>;
 using PointCloudProcessor_PostProcessingFn = std::function<void(PointCloudProcessor_OutputType)>;
+// Transformation of each column of a scan to the time of the scan, used for
+// motion compensation (deskewing); empty for dropped columns
+using ColumnTransforms = std::vector<std::optional<Eigen::Isometry3f>>;
+// Optional deskewing of the points of a scan, see point_cloud_deskewer.h. It
+// fills the transformations of the columns of a scan (or leaves them empty to
+// publish the scan as is) and returns false when the scan should not be
+// published.
+using PointCloudProcessor_DeskewFn =
+    std::function<bool(const ouster::LidarScan& ls, uint64_t scan_ts,
+                       ColumnTransforms& col_tfs)>;
 
 
 template <class PointT>
@@ -42,15 +55,18 @@ class PointCloudProcessor {
                         uint32_t min_range, uint32_t max_range,
                         int rows_step, const std::string& mask_path,
                         ScanToCloudFn scan_to_cloud_fn_,
-                        PointCloudProcessor_PostProcessingFn post_processing_fn_)
+                        PointCloudProcessor_PostProcessingFn post_processing_fn_,
+                        PointCloudProcessor_DeskewFn deskew_fn_)
         : frame(frame_id),
           pixel_shift_by_row(info.format.pixel_shift_by_row),
           cloud{info.format.columns_per_frame,
                 info.format.pixels_per_column / rows_step},
           min_range_(min_range), max_range_(max_range),
+          rows_step_(rows_step),
           pc_msgs(get_n_returns(info)),
           scan_to_cloud_fn(scan_to_cloud_fn_),
-          post_processing_fn(post_processing_fn_) {
+          post_processing_fn(post_processing_fn_),
+          deskew_fn(deskew_fn_) {
         for (size_t i = 0; i < pc_msgs.size(); ++i)
             pc_msgs[i] = std::make_shared<sensor_msgs::msg::PointCloud2>();
         ouster::mat4d additional_transform =
@@ -83,8 +99,29 @@ class PointCloudProcessor {
         pcl_conversions::moveFromPCL(staging_pcl_pc2, cloud);
     }
 
+    // transform the points of each column, only the rows that are used
+    void deskew(const ouster::LidarScan& ls) {
+        for (auto row = 0; row < ls.h; row += rows_step_) {
+            for (auto col = 0; col < ls.w; ++col) {
+                // dropped columns have zero range, so their points are invalid
+                if (!col_tfs[col]) continue;
+                const auto idx = row * ls.w + col;
+                // invalid points are NaN and stay NaN
+                const Eigen::Vector3f pt =
+                    *col_tfs[col] * Eigen::Vector3f(points(idx, 0),
+                                                    points(idx, 1),
+                                                    points(idx, 2));
+                points(idx, 0) = pt.x();
+                points(idx, 1) = pt.y();
+                points(idx, 2) = pt.z();
+            }
+        }
+    }
+
     void process(const ouster::LidarScan& lidar_scan, uint64_t scan_ts,
                  const rclcpp::Time& msg_ts) {
+        if (deskew_fn && !deskew_fn(lidar_scan, scan_ts, col_tfs)) return;
+
         for (int i = 0; i < static_cast<int>(pc_msgs.size()); ++i) {
             auto range_channel = static_cast<sensor::ChanField>(sensor::ChanField::RANGE + i);
             auto range = lidar_scan.field<uint32_t>(range_channel);
@@ -92,6 +129,8 @@ class PointCloudProcessor {
             ouster::cartesianT(points, range_masked, lut_direction, lut_offset,
                                min_range_, max_range_,
                                std::numeric_limits<float>::quiet_NaN());
+
+            if (!col_tfs.empty()) deskew(lidar_scan);
 
             scan_to_cloud_fn(cloud, points, scan_ts, lidar_scan,
                                         pixel_shift_by_row, i);
@@ -111,11 +150,12 @@ class PointCloudProcessor {
                                      uint32_t min_range, uint32_t max_range,
                                      int rows_step, const std::string& mask_path,
                                      ScanToCloudFn scan_to_cloud_fn_,
-                                     PointCloudProcessor_PostProcessingFn post_processing_fn) {
+                                     PointCloudProcessor_PostProcessingFn post_processing_fn,
+                                     PointCloudProcessor_DeskewFn deskew_fn) {
         auto handler = std::make_shared<PointCloudProcessor>(
             info, frame, apply_lidar_to_sensor_transform,
             min_range, max_range, rows_step, mask_path,
-            scan_to_cloud_fn_, post_processing_fn);
+            scan_to_cloud_fn_, post_processing_fn, deskew_fn);
 
         return [handler](const ouster::LidarScan& lidar_scan, uint64_t scan_ts,
                          const rclcpp::Time& msg_ts) {
@@ -137,9 +177,12 @@ class PointCloudProcessor {
     ouster_ros::Cloud<PointT> cloud;
     uint32_t min_range_;
     uint32_t max_range_;
+    int rows_step_;
     PointCloudProcessor_OutputType pc_msgs;
     ScanToCloudFn scan_to_cloud_fn;
     PointCloudProcessor_PostProcessingFn post_processing_fn;
+    PointCloudProcessor_DeskewFn deskew_fn;
+    ColumnTransforms col_tfs;
 
     ouster::img_t<uint32_t> mask;
 };

@@ -224,13 +224,14 @@ if(BUILD_TESTING)
     test/point_accessor_test.cpp
     test/point_transform_test.cpp
     test/point_cloud_compose_test.cpp
+    test/point_cloud_deskewer_test.cpp
   )
   target_include_directories(${PROJECT_NAME}_test PUBLIC
     ${_ouster_ros_INCLUDE_DIRS}
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
   )
-  target_link_libraries(${PROJECT_NAME}_test ouster_ros_library)
+  target_link_libraries(${PROJECT_NAME}_test ouster_ros_library tf2_ros::tf2_ros)
 endif()
 
 
@@ -257,6 +258,12 @@ install(
 
 # Install transform_fixer separately to the correct location
 install(TARGETS transform_fixer
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(
+  PROGRAMS
+    scripts/convert_packet_bag.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
