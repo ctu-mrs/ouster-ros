@@ -14,6 +14,16 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, EnvironmentVariable
 
 import yaml
+import os
+from xml.etree import ElementTree
+
+# rclcpp_components 32 (Lyrical) selects the multi-threaded executor with component_container --executor-type,
+# older ones ship it as component_container_mt and their component_container ignores the option
+package_xml = os.path.join(get_package_share_directory('rclcpp_components'), 'package.xml')
+if int(ElementTree.parse(package_xml).findtext('version').split('.')[0]) >= 32:
+    container_executable, container_arguments = 'component_container', ['--executor-type', 'multi-threaded']
+else:
+    container_executable, container_arguments = 'component_container_mt', []
 
 def execute_script_and_launch(context):
     logs = []
@@ -100,7 +110,8 @@ def execute_script_and_launch(context):
         name='os_container',
         namespace=combined_ns,
         package='rclcpp_components',
-        executable='component_container_mt',
+        executable=container_executable,
+        arguments=container_arguments,
         composable_node_descriptions=[
             os_sensor,
             os_cloud,

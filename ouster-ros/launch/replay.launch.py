@@ -9,6 +9,17 @@ from launch_ros.substitutions import FindPackageShare
 from launch.condition import Condition
 from launch.launch_context import LaunchContext
 from typing import List
+from ament_index_python.packages import get_package_share_directory
+import os
+from xml.etree import ElementTree
+
+# rclcpp_components 32 (Lyrical) selects the multi-threaded executor with component_container --executor-type,
+# older ones ship it as component_container_mt and their component_container ignores the option
+package_xml = os.path.join(get_package_share_directory('rclcpp_components'), 'package.xml')
+if int(ElementTree.parse(package_xml).findtext('version').split('.')[0]) >= 32:
+    container_executable, container_arguments = 'component_container', ['--executor-type', 'multi-threaded']
+else:
+    container_executable, container_arguments = 'component_container_mt', []
 
 class AndCondition(Condition):
     """
@@ -273,7 +284,8 @@ def generate_launch_description():
         name='os_container',
         namespace=[uav_name, '/ouster'],
         package='rclcpp_components',
-        executable='component_container_mt',
+        executable=container_executable,
+        arguments=container_arguments,
         output='screen',
         composable_node_descriptions=[
             ComposableNode(
