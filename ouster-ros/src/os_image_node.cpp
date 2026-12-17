@@ -61,7 +61,7 @@ class OusterImage : public OusterProcessingNodeBase {
         // TODO: avoid having to replicate the parameters: 
         // timestamp_mode, ptp_utc_tai_offset, use_system_default_qos in yet
         // another node.
-        auto timestamp_mode = get_parameter("timestamp_mode").as_string();
+        auto timestamp_mode = get_timestamp_mode();
         auto ptp_utc_tai_offset =
             get_parameter("ptp_utc_tai_offset").as_double();
         bool use_system_default_qos =
@@ -127,7 +127,7 @@ class OusterImage : public OusterProcessingNodeBase {
                         // Need to redefine the Packet object and allow use of array_views
                         sensor::LidarPacket lidar_packet(msg->buf.size());
                         memcpy(lidar_packet.buf.data(), msg->buf.data(), msg->buf.size());
-                        lidar_packet.host_timestamp = static_cast<uint64_t>(now().nanoseconds());
+                        lidar_packet.host_timestamp = packet_receive_time(*msg);
                         lidar_packet_handler(lidar_packet);
                     }
                 });

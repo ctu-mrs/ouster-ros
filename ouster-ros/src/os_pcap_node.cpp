@@ -240,6 +240,7 @@ class OusterPcap : public OusterSensorNodeBase {
         // now we are focusing on optimizing the code for OusterDriver
         std::memcpy(lidar_packet.buf.data(), raw_lidar_packet,
                     lidar_packet.buf.size());
+        lidar_packet.rcv_stamp = now();
         lidar_packet_pub->publish(lidar_packet);
     }
 
@@ -250,6 +251,7 @@ class OusterPcap : public OusterSensorNodeBase {
         // now we are focusing on optimizing the code for OusterDriver
         std::memcpy(imu_packet.buf.data(), raw_imu_packet,
                     imu_packet.buf.size());
+        imu_packet.rcv_stamp = now();
         imu_packet_pub->publish(imu_packet);
     }
 
@@ -265,10 +267,12 @@ class OusterPcap : public OusterSensorNodeBase {
             if (packet_info.dst_port == info.config.udp_port_imu) {
                 std::memcpy(imu_packet.buf.data(), pcap.current_data(),
                             pf.imu_packet_size);
+                imu_packet.rcv_stamp = now();
                 imu_packet_pub->publish(imu_packet);
             } else if (packet_info.dst_port == info.config.udp_port_lidar) {
                 std::memcpy(lidar_packet.buf.data(), pcap.current_data(),
                             pf.lidar_packet_size);
+                lidar_packet.rcv_stamp = now();
                 lidar_packet_pub->publish(lidar_packet);
             } else {
                 RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 1,
